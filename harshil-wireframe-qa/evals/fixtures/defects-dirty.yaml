@@ -1,0 +1,28 @@
+defects:
+  - id: D-001
+    title: Officer without Delete permission can still delete a grievance
+    severity: critical
+    role: officer
+    page: grievances
+    repro: Log in as officer. Open Grievances list. Click the delete icon on GRV-2026-00143.
+    expected: Delete control hidden or disabled; action blocked.
+    actual: Delete succeeds; record removed from the list.
+    status: open
+  - id: D-002
+    title: Pagination "Go to page" accepts a page number beyond the last page
+    severity: major
+    role: officer
+    page: grievances
+    repro: In Grievances list (6 pages), type 99 into Go to page and submit.
+    expected: Rejected or clamped to the last page.
+    actual: Table renders empty with no message.
+    status: open
+  - id: D-003
+    title: Dark theme toggle label still reads "Light" after switching
+    severity: cosmetic
+    role: officer
+    page: dashboard
+    repro: Toggle theme from light to dark via the header control.
+    expected: Label reflects the active theme.
+    actual: Label text does not update until reload.
+    status: open

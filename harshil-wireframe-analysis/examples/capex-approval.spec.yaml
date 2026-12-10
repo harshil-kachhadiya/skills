@@ -1,0 +1,347 @@
+# Reference result for evals/scenarios.md Scenario C (approval chain: thresholds, parallel approval, maker-checker).
+specVersion: 1
+
+project:
+  name: "Capital Expenditure Approval System"
+  shortName: "CapEx"
+  client: "Manufacturing company (multi-plant)"
+  domain: finance
+  pattern: approval-chain
+  tier: full
+  summary: "Plant managers raise capex requests that route by amount through Plant Head, Finance Controller and jointly CFO and MD, with budget checks, send-back, and ERP purchase-order creation."
+  operator: "Corporate Finance"
+  beneficiaries: "Plant managers and approvers"
+  problem: "Capex approvals travel by email with no budget check, no visibility of who holds a request, and slow cycle times."
+  objectives:
+    - { id: O1, text: "Route every request to the right authority by amount", measure: "requests approved at correct level", source: "BRIEF §C.2" }
+    - { id: O2, text: "Never approve beyond cost-centre budget", measure: "approvals without budget availability", source: "BRIEF §C.3" }
+  scope:
+    in: ["Capex request", "Amount-based routing", "Budget check", "Send back and resubmit", "Parallel CFO and MD approval", "PO creation via ERP", "Reports"]
+    out: ["Vendor selection", "Asset capitalisation"]
+  languages: [en]
+  accessibility: "WCAG 2.2 AA"
+  brandInputs: "None supplied (A-5)"
+  stack: { existing: false, framework: "Next.js (App Router)", notes: "" }
+
+sources:
+  - { id: BRIEF, title: "Scenario C brief — Capex approval", file: "evals/scenarios.md", pages: 1 }
+
+orgUnits:
+  levels: [company, plant, cost_centre]
+
+roles:
+  - id: plant_manager
+    label: "Plant Manager"
+    type: internal
+    description: "Raises capex requests and answers send-backs"
+    scope: own
+    home: dashboard
+    responsibilities: { creates: ["Capex request"], actsOn: ["Returned requests"], approves: [], monitors: ["My requests"] }
+    dashboard:
+      kpis:
+        - { label: "Returned to me", definition: "my requests in RETURNED" }
+        - { label: "In approval", definition: "my requests in any PENDING_* state" }
+        - { label: "Approved value this FY", definition: "sum of amount for my requests in APPROVED or PO_ISSUED in FY" }
+      queue: "My requests needing action"
+      charts: []
+    source: "BRIEF §C.1"
+  - id: plant_head
+    label: "Plant Head"
+    type: internal
+    description: "First approver for all requests of the plant; final approver up to ₹5 lakh"
+    scope: plant
+    home: dashboard
+    responsibilities: { creates: [], actsOn: ["Plant requests"], approves: ["Up to ₹5 lakh; recommends above"], monitors: ["Plant capex vs budget"] }
+    dashboard:
+      kpis:
+        - { label: "Pending my approval", definition: "plant requests in PENDING_PLANT_HEAD" }
+        - { label: "Value pending my approval", definition: "sum of amount, plant requests in PENDING_PLANT_HEAD" }
+        - { label: "Plant budget used", definition: "approved amount ÷ budget, plant cost centres, FY" }
+      queue: "Requests in PENDING_PLANT_HEAD, oldest first"
+      charts:
+        - { question: "Which cost centres are consuming budget fastest?", type: bar }
+    source: "BRIEF §C.2"
+  - id: finance_controller
+    label: "Finance Controller"
+    type: internal
+    description: "Checks budget availability; final approver up to ₹50 lakh"
+    scope: all
+    home: dashboard
+    responsibilities: { creates: [], actsOn: ["Requests above ₹5 lakh"], approves: ["Up to ₹50 lakh; recommends above"], monitors: ["Budget utilisation"] }
+    dashboard:
+      kpis:
+        - { label: "Pending with finance", definition: "requests in PENDING_FINANCE" }
+        - { label: "Cost centres above 90% budget", definition: "cost centres with approved ÷ budget > 0.9, FY" }
+        - { label: "Average approval cycle (days)", definition: "mean days from submission to APPROVED, last 90 days" }
+      queue: "Requests in PENDING_FINANCE with budget availability shown"
+      charts:
+        - { question: "Approved versus budget by cost centre", type: bar }
+        - { question: "Is cycle time improving?", type: line }
+    source: "BRIEF §C.3"
+  - id: cfo
+    label: "Chief Financial Officer"
+    type: internal
+    description: "Joint approver with the MD for requests above ₹50 lakh"
+    scope: all
+    home: dashboard
+    responsibilities: { creates: [], actsOn: ["Requests above ₹50 lakh"], approves: ["Jointly with MD"], monitors: ["High-value pipeline"] }
+    dashboard:
+      kpis:
+        - { label: "Awaiting my joint approval", definition: "requests in PENDING_CFO_MD without a CFO decision" }
+        - { label: "High-value pipeline (₹)", definition: "sum of amount for open requests above ₹50 lakh" }
+      queue: "Requests in PENDING_CFO_MD"
+      charts:
+        - { question: "Where is high-value capex concentrated by plant?", type: bar }
+    source: "BRIEF §C.2"
+  - id: managing_director
+    label: "Managing Director"
+    type: internal
+    description: "Joint approver with the CFO for requests above ₹50 lakh"
+    scope: all
+    home: dashboard
+    responsibilities: { creates: [], actsOn: ["Requests above ₹50 lakh"], approves: ["Jointly with CFO"], monitors: ["Company capex position"] }
+    dashboard:
+      kpis:
+        - { label: "Awaiting my decision", definition: "requests in PENDING_CFO_MD without an MD decision" }
+        - { label: "Approved capex this FY (₹)", definition: "sum of amount in APPROVED or PO_ISSUED, FY" }
+        - { label: "Largest pending request (₹)", definition: "max amount among open requests" }
+      queue: "Requests awaiting MD decision"
+      charts:
+        - { question: "How does approved capex compare across plants this year?", type: bar }
+    source: "BRIEF §C.2"
+  - id: finance_admin
+    label: "Finance Administrator"
+    type: internal
+    description: "Maintains cost centres, budgets, approval limits, users and permissions"
+    scope: all
+    home: dashboard
+    responsibilities: { creates: ["Budgets", "Approval limits", "Users"], actsOn: [], approves: [], monitors: ["Configuration"] }
+    dashboard:
+      kpis:
+        - { label: "Cost centres without FY budget", definition: "cost centres lacking a budget row for current FY" }
+        - { label: "Users without role", definition: "users with no role assigned" }
+      queue: ""
+      charts: []
+    source: "A-1"
+
+entities:
+  - id: capex_request
+    label: "Capex request"
+    kind: transactional
+    idPrefix: "CPX"
+    refFormat: "CPX/{FY}/{seq:5}"
+    workflow: capex_flow
+    fields:
+      - { id: title, label: "Request title", type: text, required: true, validation: { maxLength: 120 }, source: "BRIEF §C.1" }
+      - { id: cost_centre_id, label: "Cost centre", type: reference, ref: cost_centre, required: true, source: "BRIEF §C.1" }
+      - { id: asset_category_id, label: "Asset category", type: reference, ref: asset_category, required: true, source: "BRIEF §C.1" }
+      - { id: amount, label: "Amount (₹)", type: money, required: true, validation: { min: 1 }, autofill: amount, source: "BRIEF §C.1" }
+      - { id: justification, label: "Justification", type: textarea, required: true, validation: { minLength: 50, maxLength: 3000 }, source: "BRIEF §C.1" }
+      - { id: quotation, label: "Quotation", type: file, validation: { accept: ".pdf", maxSizeMb: 10 }, source: "A-6" }
+      - { id: po_number, label: "PO number", type: text, source: "BRIEF §C.5" }
+    relations:
+      - { to: cost_centre, type: many-to-one, via: cost_centre_id }
+      - { to: asset_category, type: many-to-one, via: asset_category_id }
+    source: "BRIEF §C.1"
+  - id: plant
+    label: "Plant"
+    kind: master
+    idPrefix: "PLT"
+    fields:
+      - { id: name, label: "Plant name", type: text, required: true }
+      - { id: location, label: "Location", type: text, required: true }
+    source: "BRIEF §C.1"
+  - id: cost_centre
+    label: "Cost centre"
+    kind: master
+    idPrefix: "CC"
+    fields:
+      - { id: code, label: "Cost centre code", type: text, required: true, unique: true, validation: { maxLength: 10 } }
+      - { id: name, label: "Cost centre name", type: text, required: true }
+      - { id: plant_id, label: "Plant", type: reference, ref: plant, required: true }
+    source: "BRIEF §C.1"
+  - id: asset_category
+    label: "Asset category"
+    kind: master
+    idPrefix: "AC"
+    fields:
+      - { id: name, label: "Asset category", type: text, required: true }
+    source: "BRIEF §C.1"
+  - id: cost_centre_budget
+    label: "Cost-centre budget"
+    kind: master
+    idPrefix: "BUD"
+    usedIn: [capex_flow, budget_vs_approved]
+    fields:
+      - { id: cost_centre_id, label: "Cost centre", type: reference, ref: cost_centre, required: true }
+      - { id: financial_year, label: "Financial year", type: text, required: true, validation: { pattern: "20[0-9]{2}-[0-9]{2}" } }
+      - { id: budget_amount, label: "Budget (₹)", type: money, required: true, validation: { min: 0 } }
+    source: "BRIEF §C.3"
+  - id: approval_limit
+    label: "Approval limit"
+    kind: master
+    idPrefix: "LIM"
+    usedIn: [capex_flow]
+    fields:
+      - { id: level, label: "Level", type: select, options: ["L1 Plant Head", "L2 Finance Controller", "L3 CFO and MD"], required: true }
+      - { id: max_amount, label: "Up to amount (₹)", type: money, validation: { min: 0 } }
+    source: "BRIEF §C.2"
+  - id: app_user
+    label: "User"
+    kind: system
+    idPrefix: "USR"
+    fields:
+      - { id: full_name, label: "Full name", type: text, required: true }
+      - { id: plant_id, label: "Plant", type: reference, ref: plant }
+    source: "A-1"
+
+workflows:
+  - id: capex_flow
+    label: "Capex approval"
+    entity: capex_request
+    pageKey: capexRequests
+    initial: PENDING_PLANT_HEAD
+    states:
+      PENDING_PLANT_HEAD: { label: "Pending Plant Head", kind: start, owner: plant_head, description: "First approval for every request" }
+      PENDING_FINANCE:    { label: "Pending Finance Controller", kind: active, owner: finance_controller, description: "Above ₹5 lakh; budget check" }
+      PENDING_CFO_MD:     { label: "Pending CFO and MD", kind: parallel, description: "Above ₹50 lakh; both must approve", parallel: { approvers: [cfo, managing_director], quorum: all } }
+      RETURNED:           { label: "Returned for clarification", kind: waiting, owner: plant_manager, description: "Requester answers and resubmits to the level that returned it" }
+      APPROVED:           { label: "Approved", kind: active, owner: finance_controller, description: "Awaiting PO from ERP" }
+      PO_ISSUED:          { label: "PO issued", kind: final-success, description: "ERP purchase order created" }
+      REJECTED:           { label: "Rejected", kind: final-failure, description: "Rejected with reason" }
+    transitions:
+      - { id: ph_approve_final, from: PENDING_PLANT_HEAD, to: APPROVED, action: "Approve", kind: approve, roles: [plant_head], guard: "amount ≤ L1 limit (₹5 lakh); actor is not the requester", notify: [requester, finance_controller], source: "BRIEF §C.2" }
+      - { id: ph_recommend, from: PENDING_PLANT_HEAD, to: PENDING_FINANCE, action: "Approve and forward to Finance", kind: approve, roles: [plant_head], guard: "amount > L1 limit (₹5 lakh); actor is not the requester", notify: [finance_controller], source: "BRIEF §C.2" }
+      - { id: fc_approve_final, from: PENDING_FINANCE, to: APPROVED, action: "Approve", kind: approve, roles: [finance_controller], guard: "amount ≤ L2 limit (₹50 lakh); cost-centre budget available; actor is not the requester", notify: [requester], source: "BRIEF §C.3" }
+      - { id: fc_recommend, from: PENDING_FINANCE, to: PENDING_CFO_MD, action: "Approve and forward to CFO and MD", kind: approve, roles: [finance_controller], guard: "amount > L2 limit (₹50 lakh); cost-centre budget available; actor is not the requester", notify: [cfo, managing_director], source: "BRIEF §C.2" }
+      - { id: joint_approve, from: PENDING_CFO_MD, to: APPROVED, action: "Approve", kind: approve, roles: [cfo, managing_director], guard: "quorum all: both CFO and MD have approved; actor is not the requester", notify: [requester, finance_controller], source: "BRIEF §C.2" }
+      - { id: reject, from: [PENDING_PLANT_HEAD, PENDING_FINANCE, PENDING_CFO_MD], to: REJECTED, action: "Reject", kind: reject, roles: [plant_head, finance_controller, cfo, managing_director], requires: [reason], guard: "actor is the current approver", notify: [requester], source: "BRIEF §C.6" }
+      - { id: send_back, from: [PENDING_PLANT_HEAD, PENDING_FINANCE, PENDING_CFO_MD], to: RETURNED, action: "Send back for clarification", kind: return, roles: [plant_head, finance_controller, cfo, managing_director], requires: [reason], guard: "actor is the current approver", notify: [requester], source: "BRIEF §C.4" }
+      - { id: resubmit_to_ph, from: RETURNED, to: PENDING_PLANT_HEAD, action: "Resubmit", kind: resubmit, roles: [plant_manager], requires: [remarks], guard: "returned by Plant Head", notify: [plant_head], source: "BRIEF §C.4" }
+      - { id: resubmit_to_fc, from: RETURNED, to: PENDING_FINANCE, action: "Resubmit", kind: resubmit, roles: [plant_manager], requires: [remarks], guard: "returned by Finance Controller", notify: [finance_controller], source: "BRIEF §C.4" }
+      - { id: resubmit_to_cfo_md, from: RETURNED, to: PENDING_CFO_MD, action: "Resubmit", kind: resubmit, roles: [plant_manager], requires: [remarks], guard: "returned by CFO or MD", notify: [cfo, managing_director], source: "BRIEF §C.4" }
+      - { id: issue_po, from: APPROVED, to: PO_ISSUED, action: "PO created in ERP", kind: complete, trigger: system, when: "ERP returns a purchase-order number", notify: [requester], source: "BRIEF §C.5" }
+
+pages:
+  - { key: landing, label: "Home", route: "/", type: landing, module: public, public: true, purpose: "Explain routing by amount, budget check and joint approval", source: standard }
+  - { key: workflowGuide, label: "Workflow Guide", route: "/workflow-guide", type: guide, module: public, public: true, purpose: "Interactive approval flow with thresholds and parallel approval", source: standard }
+  - { key: login, label: "Login", route: "/login", type: auth, module: auth, public: true, purpose: "Login, OTP, forgot and reset password", source: standard }
+  - { key: dashboard, label: "Dashboard", route: "/dashboard", type: dashboard, module: core, purpose: "Role-specific dashboard", source: standard }
+  - { key: capexRequests, label: "Capex requests", route: "/capex", type: list, module: capex, entity: capex_request, workflow: capex_flow, purpose: "My requests and approval queues", actions: [add, ph_approve_final, ph_recommend, fc_approve_final, fc_recommend, joint_approve, reject, send_back, resubmit_to_ph, resubmit_to_fc, resubmit_to_cfo_md, export], related: [capexDetail, newCapex], source: "BRIEF §C.1" }
+  - { key: newCapex, label: "New capex request", route: "/capex/new", type: wizard, module: capex, entity: capex_request, parent: capexRequests, purpose: "Request details, budget preview, quotation, review", source: "BRIEF §C.1" }
+  - { key: capexDetail, label: "Capex request detail", route: "/capex/[id]", type: detail, module: capex, entity: capex_request, workflow: capex_flow, parent: capexRequests, purpose: "Request, budget position, approval trail with parallel decisions, actions", source: "BRIEF §C.2" }
+  - { key: reportsIndex, label: "Reports", route: "/reports", type: report-index, module: reports, purpose: "Available reports", source: standard }
+  - { key: reportBudget, label: "Approved vs budget", route: "/reports/budget", type: report, module: reports, purpose: "Approved amount against budget by cost centre", source: "BRIEF §C.6" }
+  - { key: reportCycleTime, label: "Approval cycle time", route: "/reports/cycle-time", type: report, module: reports, purpose: "Days per approval level", source: "BRIEF §C.6" }
+  - { key: reportRejections, label: "Rejections by reason", route: "/reports/rejections", type: report, module: reports, purpose: "Rejected requests grouped by reason", source: "BRIEF §C.6" }
+  - { key: mastersPlants, label: "Plants", route: "/masters/plants", type: master, module: masters, entity: plant, purpose: "Maintain plants", source: "BRIEF §C.1" }
+  - { key: mastersCostCentres, label: "Cost centres", route: "/masters/cost-centres", type: master, module: masters, entity: cost_centre, purpose: "Maintain cost centres", source: "BRIEF §C.1" }
+  - { key: mastersBudgets, label: "Cost-centre budgets", route: "/masters/budgets", type: master, module: masters, entity: cost_centre_budget, purpose: "Annual budget per cost centre", source: "BRIEF §C.3" }
+  - { key: mastersAssetCategories, label: "Asset categories", route: "/masters/asset-categories", type: master, module: masters, entity: asset_category, purpose: "Maintain asset categories", source: "BRIEF §C.1" }
+  - { key: mastersLimits, label: "Approval limits", route: "/masters/approval-limits", type: master, module: masters, entity: approval_limit, purpose: "Amount limits per approval level", source: "BRIEF §C.2" }
+  - { key: users, label: "Users", route: "/admin/users", type: users, module: admin, entity: app_user, purpose: "User accounts, plants and roles", source: standard }
+  - { key: permissions, label: "Permission matrix", route: "/admin/permissions", type: permissions, module: admin, purpose: "Page-level permissions", source: standard }
+  - { key: audit, label: "Audit log", route: "/admin/audit", type: audit, module: admin, purpose: "Approvals, budget and limit changes", source: standard }
+  - { key: notifications, label: "Notifications", route: "/notifications", type: notifications, module: core, purpose: "In-app notifications", source: standard }
+  - { key: profile, label: "My profile", route: "/profile", type: profile, module: core, purpose: "Own details and password", source: standard }
+  - { key: errorPage, label: "Error", route: "/500", type: system, module: system, public: true, purpose: "System pages", source: standard }
+
+permissions:
+  plant_manager:
+    dashboard: [view]
+    capexRequests: [view, add, edit]
+    notifications: [view]
+    profile: [view, edit]
+  plant_head:
+    dashboard: [view]
+    capexRequests: [view, edit]
+    reportsIndex: [view]
+    reportBudget: [view]
+    reportCycleTime: [view]
+    notifications: [view]
+    profile: [view, edit]
+  finance_controller:
+    dashboard: [view]
+    capexRequests: [view, edit]
+    reportsIndex: [view]
+    reportBudget: [view]
+    reportCycleTime: [view]
+    reportRejections: [view]
+    mastersBudgets: [view]
+    notifications: [view]
+    profile: [view, edit]
+  cfo:
+    dashboard: [view]
+    capexRequests: [view, edit]
+    reportsIndex: [view]
+    reportBudget: [view]
+    reportCycleTime: [view]
+    reportRejections: [view]
+    notifications: [view]
+    profile: [view, edit]
+  managing_director:
+    dashboard: [view]
+    capexRequests: [view, edit]
+    reportsIndex: [view]
+    reportBudget: [view]
+    reportCycleTime: [view]
+    reportRejections: [view]
+    notifications: [view]
+    profile: [view, edit]
+  finance_admin:
+    dashboard: [view]
+    mastersPlants: [view, add, edit, delete]
+    mastersCostCentres: [view, add, edit, delete]
+    mastersBudgets: [view, add, edit, delete]
+    mastersAssetCategories: [view, add, edit, delete]
+    mastersLimits: [view, add, edit, delete]
+    users: [view, add, edit, delete]
+    permissions: [view, edit]
+    audit: [view]
+    notifications: [view]
+    profile: [view, edit]
+
+reports:
+  - { id: budget_vs_approved, pageKey: reportBudget, title: "Approved vs budget by cost centre", audience: [plant_head, finance_controller, cfo, managing_director], question: "Which cost centres are near or over budget?", dimensions: [plant, cost centre, financial year], measures: ["budget (₹)", "approved (₹)", "utilisation %"], filters: [financialYear, plant], exports: [xlsx, pdf], source: "BRIEF §C.6" }
+  - { id: cycle_time, pageKey: reportCycleTime, title: "Approval cycle time", audience: [plant_head, finance_controller, cfo, managing_director], question: "Where do approvals wait longest?", dimensions: [approval level, month], measures: ["average days at level", "requests"], filters: [dateRange, plant], exports: [xlsx, pdf], source: "BRIEF §C.6" }
+  - { id: rejections, pageKey: reportRejections, title: "Rejections by reason", audience: [finance_controller, cfo, managing_director], question: "Why are requests rejected?", dimensions: [reason, approval level, plant], measures: ["rejected count", "rejected value (₹)"], filters: [dateRange, plant], exports: [xlsx, pdf], source: "BRIEF §C.6" }
+
+notifications:
+  - { id: n_returned, event: "capex_flow.send_back", recipients: [requester], channels: [inApp, email], message: "{ref} returned for clarification: {reason}", source: "BRIEF §C.4" }
+  - { id: n_joint, event: "capex_flow.fc_recommend", recipients: [cfo, managing_director], channels: [inApp, email], message: "{ref} (₹{amount}) needs joint approval", source: "BRIEF §C.2" }
+  - { id: n_po, event: "capex_flow.issue_po", recipients: [requester], channels: [inApp, email], message: "PO {po} created for {ref}", source: "BRIEF §C.5" }
+
+integrations:
+  - { id: erp, system: "ERP", purpose: "Create purchase order for approved requests", simulation: "Deterministic PO number PO-{FY}-{seq} after 2 s; a toggle in demo settings simulates an ERP failure", source: "BRIEF §C.5" }
+
+story:
+  what: "One place to raise, route and approve capital expenditure."
+  why: "Email approvals skip budget checks and hide who holds a request."
+  problems: ["Wrong approval level", "Approvals beyond budget", "Requests lost in email", "No cycle-time data"]
+  users: "Plant managers, Plant Heads, Finance Controller, CFO, Managing Director"
+  afterSubmit: "Every request first goes to the Plant Head."
+  receives: "Plant Head of the requester's plant"
+  reviews: "Plant Head; above ₹5 lakh the Finance Controller checks budget; above ₹50 lakh the CFO and MD decide jointly"
+  decides: "The authority for the amount band; CFO and MD must both approve above ₹50 lakh"
+  next: "Any approver can send it back; the requester resubmits to the same level"
+  completion: "Approved requests get an ERP purchase-order number"
+  reports: "Approved vs budget, approval cycle time, rejections by reason"
+
+demoProfiles:
+  - { id: p_pm, name: "Harsh Mehta", designation: "Plant Manager", orgUnit: "Sanand Plant", role: plant_manager, story: "One request returned by Finance" }
+  - { id: p_ph, name: "Gurpreet Singh", designation: "Plant Head", orgUnit: "Sanand Plant", role: plant_head, story: "4 requests pending, one above ₹50 lakh" }
+  - { id: p_fc, name: "Lakshmi Reddy", designation: "Finance Controller", orgUnit: "Corporate Finance", role: finance_controller, story: "Two cost centres above 90% budget" }
+  - { id: p_cfo, name: "Rohan Verma", designation: "CFO", orgUnit: "Corporate", role: cfo, story: "Approved one joint request; MD pending" }
+  - { id: p_md, name: "Ananya Shah", designation: "Managing Director", orgUnit: "Corporate", role: managing_director, story: "Two joint approvals awaiting her" }
+  - { id: p_fa, name: "Pooja Patel", designation: "Finance Systems Administrator", orgUnit: "Corporate Finance", role: finance_admin, story: "FY budgets loaded last week" }
+
+questions:
+  - { id: Q1, question: "Does the budget check also apply to requests up to ₹5 lakh that only the Plant Head approves?", default: "Yes — budget availability is shown and enforced at every level", blocks: [capex_flow], status: open, answer: "" }
+  - { id: Q2, question: "Can approved requests be revised or cancelled before the PO is created?", default: "No revision in this phase", blocks: [capex_flow], status: open, answer: "" }
+  - { id: Q3, question: "What happens if the ERP fails to create the PO?", default: "Request stays Approved with an error flag; Finance Controller retries", blocks: [capex_flow], status: open, answer: "" }
+  - { id: Q4, question: "Who maintains budgets, approval limits and users?", default: "A Finance Administrator role", blocks: [finance_admin], status: open, answer: "" }
+
+assumptions:
+  - { id: A-1, text: "A Finance Administrator role maintains masters, budgets, limits and users", reason: "Brief names no administering role", impact: "Extra role and admin pages", status: open }
+  - { id: A-5, text: "No brand guide; design derives from corporate finance context", reason: "No brand inputs supplied", impact: "Visual direction", status: open }
+  - { id: A-6, text: "A quotation document is attached to each request", reason: "Usual for capex; brief lists no attachments", impact: "One file field", status: open }

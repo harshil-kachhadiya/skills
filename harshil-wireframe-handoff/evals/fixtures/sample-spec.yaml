@@ -1,0 +1,83 @@
+specVersion: 1
+project:
+  name: Fixture Grievance Portal
+  domain: public-grievance
+  summary: Minimal fixture used by harshil-wireframe-handoff's own tests and evals.
+  pattern: case-management
+  tier: pitch
+  objectives:
+    - id: OBJ-1
+      text: Let citizens lodge and track a grievance without visiting an office.
+      measure: percentage of grievances lodged online
+      source: "RFP-2026-004 §2.1"
+    - id: OBJ-2
+      text: Resolve grievances within a defined SLA, with automatic escalation.
+      measure: average days to disposal
+      source: "RFP-2026-004 §2.3"
+sources:
+  - id: RFP-2026-004
+    title: Request for Proposal — District Grievance Redressal Portal
+    file: rfp.pdf
+roles:
+  - id: officer
+    label: Officer
+    type: internal
+    source: "RFP-2026-004 §3.1"
+  - id: citizen
+    label: Citizen
+    type: public
+    source: "RFP-2026-004 §3.2"
+entities:
+  - id: grievance
+    label: Grievance
+    kind: transactional
+    idPrefix: GRV
+    workflow: grievance_flow
+    fields:
+      - {id: subject, label: Subject, type: text, required: true, source: "RFP-2026-004 §4.1"}
+      - {id: description, label: Description, type: textarea, required: true, source: "RFP-2026-004 §4.1"}
+      - {id: category, label: Category, type: select, ref: category, required: true, source: "RFP-2026-004 §4.1"}
+      - {id: priority, label: Priority, type: select, options: ["Low", "Medium", "High"], source: standard}
+    source: "RFP-2026-004 §4.1"
+  - id: category
+    label: Category
+    kind: master
+    idPrefix: CAT
+    fields:
+      - {id: name, label: Name, type: text, required: true, source: "RFP-2026-004 §4.2"}
+    source: "RFP-2026-004 §4.2"
+workflows:
+  - id: grievance_flow
+    label: Grievance Lifecycle
+    entity: grievance
+    pageKey: grievances
+    initial: SUBMITTED
+    states:
+      SUBMITTED: {label: Submitted, kind: start}
+      UNDER_REVIEW: {label: Under Review, kind: active}
+      DISPOSED: {label: Disposed, kind: final-success}
+      ESCALATED: {label: Escalated, kind: active}
+    transitions:
+      - {id: review, action: Start review, kind: forward, from: SUBMITTED, to: UNDER_REVIEW, roles: [officer], source: "RFP-2026-004 §5.1"}
+      - {id: dispose, action: Dispose, kind: complete, from: UNDER_REVIEW, to: DISPOSED, roles: [officer], requires: [remarks], source: "RFP-2026-004 §5.1"}
+      - {id: escalate, action: Auto-escalate, kind: escalate, from: UNDER_REVIEW, to: ESCALATED, trigger: system, after: {days: 7, from: enteredState}, source: "RFP-2026-004 §2.3"}
+pages:
+  - {key: dashboard, label: Dashboard, route: /dashboard, type: dashboard, module: core, purpose: Officer landing page, source: standard}
+  - {key: grievances, label: Grievances, route: /grievances, type: list, module: grievances, purpose: List of grievances, entity: grievance, workflow: grievance_flow, source: "RFP-2026-004 §4.1"}
+  - {key: masters, label: Masters, route: /masters, type: master, module: masters, purpose: Reference data, source: standard}
+  - {key: grievanceSubmit, label: Lodge a Grievance, route: /lodge, type: public-form, module: public, purpose: Citizen submission, public: true, entity: grievance, source: "RFP-2026-004 §4.1"}
+  - {key: publicTrack, label: Track Status, route: /track, type: public-track, module: public, purpose: Citizen tracking, public: true, entity: grievance, source: "RFP-2026-004 §4.1"}
+permissions:
+  officer:
+    grievances: [view, edit]
+    masters: [view]
+story: |
+  A citizen lodges a grievance from their phone in under two minutes. It lands directly
+  on the assigned officer's desk, who reviews and disposes it within the SLA — or the
+  system escalates it automatically if nobody acts in time.
+demoProfiles:
+  - {role: officer, name: "Officer Demo", username: officer.demo}
+questions:
+  - {id: Q1, text: "Should citizens see the officer's name, or only their department?", blocks: []}
+assumptions:
+  - {id: A-1, text: "SLA is 7 days from entering Under Review, per §2.3.", source: "RFP-2026-004 §2.3"}

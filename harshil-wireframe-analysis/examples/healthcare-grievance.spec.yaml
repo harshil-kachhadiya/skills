@@ -1,0 +1,334 @@
+# Worked example: complete, validating spec for evals/scenarios.md Scenario A.
+# Source document "BRIEF" = the scenario brief; its paragraphs are cited as BRIEF §A.1 ... §A.6.
+specVersion: 1
+
+project:
+  name: "Hospital Grievance Redressal System"
+  shortName: "HGRS"
+  client: "State Health Department, Gujarat"
+  domain: healthcare
+  pattern: case-management
+  tier: full
+  summary: "Patients and relatives lodge complaints about public hospitals without an account and track them; hospital officers resolve or route them, with district escalation after 15 days."
+  operator: "State Health Department"
+  beneficiaries: "Patients and relatives using public hospitals"
+  problem: "Complaints are not tracked end to end; complainants get no status and pendency is invisible to district and state."
+  objectives:
+    - { id: O1, text: "Escalate every grievance pending beyond 15 days", measure: "Escalations raised vs eligible", source: "BRIEF §A.4" }
+    - { id: O2, text: "Give the state a district-wise view of pendency", measure: "Hospital-wise pendency report available", source: "BRIEF §A.5" }
+  scope:
+    in: ["Public lodging with mobile OTP", "Tracking by reference number", "Hospital and department workflow", "District escalation", "State monitoring", "MIS reports", "English and Gujarati UI"]
+    out: ["Compensation payments", "Hospital HMIS integration"]
+  languages: [en, gu]
+  accessibility: "GIGW 3.0 / WCAG 2.2 AA"
+  brandInputs: "None supplied — derive from government health context (assumption A-5)"
+  stack: { existing: false, framework: "Next.js (App Router)", notes: "" }
+
+sources:
+  - { id: BRIEF, title: "Scenario A brief — Healthcare grievance redressal", file: "evals/scenarios.md", pages: 1 }
+
+orgUnits:
+  levels: [state, district, hospital, department]
+
+roles:
+  - id: complainant
+    label: "Complainant"
+    type: public
+    description: "Patient or relative; lodges and tracks a grievance using mobile OTP, no account"
+    scope: own
+    home: trackGrievance
+    responsibilities: { creates: ["Grievance"], actsOn: ["Resolution confirmation"], approves: [], monitors: ["Own grievance status"] }
+    source: "BRIEF §A.1"
+  - id: grievance_officer
+    label: "Grievance Officer"
+    type: internal
+    description: "Hospital officer who screens complaints, resolves directly or forwards to a department head, and closes cases"
+    scope: hospital
+    home: dashboard
+    responsibilities: { creates: ["Forwarding note", "Resolution remark"], actsOn: ["New grievances", "Action-taken reports"], approves: ["Closure"], monitors: ["Hospital pendency"] }
+    dashboard:
+      kpis:
+        - { label: "Awaiting screening", definition: "hospital grievances in SUBMITTED" }
+        - { label: "Action-taken reports to review", definition: "hospital grievances in ATR_SUBMITTED" }
+        - { label: "Escalation in 3 days", definition: "open hospital grievances aged 12–14 days" }
+      queue: "Grievances in SUBMITTED and ATR_SUBMITTED, oldest first"
+      charts:
+        - { question: "Which departments hold the most pending grievances?", type: bar }
+        - { question: "Is inflow outpacing closure this year?", type: line }
+    source: "BRIEF §A.2"
+  - id: department_head
+    label: "Department Head"
+    type: internal
+    description: "Head of Medicine, Pharmacy, Housekeeping or Administration; acts on forwarded grievances and submits an action-taken report"
+    scope: department
+    home: dashboard
+    responsibilities: { creates: ["Action-taken report"], actsOn: ["Forwarded grievances"], approves: [], monitors: ["Department pendency"] }
+    dashboard:
+      kpis:
+        - { label: "Forwarded to my department", definition: "department grievances in FORWARDED" }
+        - { label: "Oldest pending (days)", definition: "max age of department grievances in FORWARDED" }
+      queue: "Grievances in FORWARDED for my department"
+      charts:
+        - { question: "Which complaint categories hit my department?", type: donut }
+    source: "BRIEF §A.2"
+  - id: district_health_officer
+    label: "District Health Officer"
+    type: internal
+    description: "Receives grievances pending beyond 15 days for hospitals in the district"
+    scope: district
+    home: dashboard
+    responsibilities: { creates: ["Directions on escalated cases"], actsOn: ["Escalated grievances"], approves: [], monitors: ["District pendency by hospital"] }
+    dashboard:
+      kpis:
+        - { label: "Escalated to me", definition: "district grievances in ESCALATED" }
+        - { label: "Hospitals with escalations", definition: "distinct hospitals with ESCALATED grievances" }
+        - { label: "District SLA compliance", definition: "closed within 15 days ÷ closed, current month" }
+      queue: "Escalated grievances, oldest first"
+      charts:
+        - { question: "Which hospitals generate escalations?", type: bar }
+        - { question: "Is district compliance improving month by month?", type: line }
+    source: "BRIEF §A.4"
+  - id: state_monitoring_cell
+    label: "State Monitoring Cell"
+    type: internal
+    description: "Monitors all districts; read-only oversight and reports"
+    scope: all
+    home: dashboard
+    responsibilities: { creates: [], actsOn: [], approves: [], monitors: ["State-wide pendency, SLA, categories"] }
+    dashboard:
+      kpis:
+        - { label: "Open grievances statewide", definition: "all grievances not CLOSED" }
+        - { label: "Escalated statewide", definition: "all grievances in ESCALATED" }
+        - { label: "Worst district by pendency", definition: "district with the highest open count" }
+      queue: ""
+      charts:
+        - { question: "How does pendency compare across districts?", type: bar }
+        - { question: "Which categories are growing?", type: line }
+    source: "BRIEF §A.5"
+  - id: state_admin
+    label: "State Administrator"
+    type: internal
+    description: "Maintains masters, users and page permissions"
+    scope: all
+    home: dashboard
+    responsibilities: { creates: ["Users", "Master records"], actsOn: [], approves: [], monitors: ["Configuration changes"] }
+    dashboard:
+      kpis:
+        - { label: "Active users", definition: "users with status Active" }
+        - { label: "Hospitals configured", definition: "hospital master count" }
+        - { label: "Permission changes (30 days)", definition: "audit entries PERMISSION_CHANGE in last 30 days" }
+      queue: ""
+      charts: []
+    source: "A-1"
+
+entities:
+  - id: grievance
+    label: "Grievance"
+    kind: transactional
+    idPrefix: "GRV"
+    refFormat: "HGRS/{YYYY}/{seq:6}"
+    workflow: grievance_flow
+    fields:
+      - { id: complainant_name, label: "Complainant name", type: text, required: true, validation: { maxLength: 100 }, autofill: fullName, source: "BRIEF §A.1" }
+      - { id: mobile, label: "Mobile number", type: tel, required: true, validation: { pattern: "[6-9][0-9]{9}" }, autofill: phone, sensitive: true, source: "BRIEF §A.1" }
+      - { id: relation, label: "Relation to patient", type: select, options: [Self, Parent, Spouse, Child, Other relative], required: true, source: "BRIEF §A.1" }
+      - { id: patient_name, label: "Patient name", type: text, required: true, sensitive: true, source: "BRIEF §A.1" }
+      - { id: district_id, label: "District", type: reference, ref: district, required: true, source: "BRIEF §A.1" }
+      - { id: hospital_id, label: "Hospital", type: reference, ref: hospital, required: true, dependsOn: district_id, source: "BRIEF §A.1" }
+      - { id: category_id, label: "Category", type: reference, ref: grievance_category, required: true, source: "BRIEF §A.1" }
+      - { id: incident_date, label: "Date of incident", type: date, required: true, validation: { max: "today" }, source: "A-6" }
+      - { id: description, label: "Grievance details", type: textarea, required: true, validation: { minLength: 30, maxLength: 2000 }, source: "BRIEF §A.1" }
+      - { id: attachment, label: "Supporting document", type: file, validation: { accept: ".pdf,.jpg,.png", maxSizeMb: 5 }, source: "A-6" }
+      - { id: department_id, label: "Department", type: reference, ref: department, source: "BRIEF §A.2" }
+    relations:
+      - { to: hospital, type: many-to-one, via: hospital_id }
+      - { to: grievance_category, type: many-to-one, via: category_id }
+      - { to: department, type: many-to-one, via: department_id }
+    source: "BRIEF §A.1"
+  - id: district
+    label: "District"
+    kind: master
+    idPrefix: "DST"
+    fields:
+      - { id: name, label: "District name", type: text, required: true, unique: true }
+      - { id: code, label: "District code", type: text, required: true, validation: { maxLength: 4 } }
+    source: "BRIEF §A.4"
+  - id: hospital
+    label: "Hospital"
+    kind: master
+    idPrefix: "HSP"
+    fields:
+      - { id: name, label: "Hospital name", type: text, required: true }
+      - { id: type, label: "Hospital type", type: select, options: [District Hospital, Sub-District Hospital, Community Health Centre, Medical College Hospital], required: true }
+      - { id: district_id, label: "District", type: reference, ref: district, required: true }
+    relations:
+      - { to: district, type: many-to-one, via: district_id }
+    source: "BRIEF §A.1"
+  - id: department
+    label: "Department"
+    kind: master
+    idPrefix: "DEP"
+    fields:
+      - { id: name, label: "Department name", type: select, options: [Medicine, Pharmacy, Housekeeping, Administration], required: true }
+    source: "BRIEF §A.2"
+  - id: grievance_category
+    label: "Grievance category"
+    kind: master
+    idPrefix: "CAT"
+    fields:
+      - { id: name, label: "Category", type: text, required: true }
+    source: "BRIEF §A.1"
+  - id: app_user
+    label: "User"
+    kind: system
+    idPrefix: "USR"
+    fields:
+      - { id: full_name, label: "Full name", type: text, required: true, autofill: fullName }
+      - { id: mobile, label: "Mobile number", type: tel, required: true, validation: { pattern: "[6-9][0-9]{9}" } }
+      - { id: role, label: "Role", type: select, options: [Grievance Officer, Department Head, District Health Officer, State Monitoring Cell, State Administrator], required: true }
+      - { id: hospital_id, label: "Hospital", type: reference, ref: hospital }
+    source: "A-1"
+
+workflows:
+  - id: grievance_flow
+    label: "Grievance redressal"
+    entity: grievance
+    pageKey: grievances
+    initial: SUBMITTED
+    states:
+      SUBMITTED:             { label: "Submitted",              kind: start,   owner: grievance_officer, description: "Lodged by the complainant; awaiting screening" }
+      FORWARDED:             { label: "Forwarded to department", kind: active,  owner: department_head, description: "Department head to act and report" }
+      ATR_SUBMITTED:         { label: "Action-taken report submitted", kind: active, owner: grievance_officer, description: "Grievance Officer reviews the report" }
+      AWAITING_CONFIRMATION: { label: "Awaiting complainant confirmation", kind: waiting, owner: complainant, description: "Complainant confirms via tracking page; closes automatically after 7 days" }
+      CONFIRMED:             { label: "Confirmed by complainant", kind: active, owner: grievance_officer, description: "Grievance Officer closes the case" }
+      ESCALATED:             { label: "Escalated to district",  kind: active,  owner: district_health_officer, description: "Pending beyond 15 days" }
+      CLOSED:                { label: "Closed",                 kind: final-success, description: "Case closed" }
+    transitions:
+      - { id: forward, from: SUBMITTED, to: FORWARDED, action: "Forward to department", kind: forward, roles: [grievance_officer], requires: [assignee, remarks], notify: [assignee, requester], source: "BRIEF §A.2" }
+      - { id: resolve_directly, from: SUBMITTED, to: AWAITING_CONFIRMATION, action: "Resolve", kind: complete, roles: [grievance_officer], requires: [remarks], notify: [requester], source: "BRIEF §A.2" }
+      - { id: submit_atr, from: FORWARDED, to: ATR_SUBMITTED, action: "Submit action-taken report", kind: submit, roles: [department_head], requires: [remarks, attachment], notify: [grievance_officer], source: "BRIEF §A.2" }
+      - { id: mark_resolved, from: ATR_SUBMITTED, to: AWAITING_CONFIRMATION, action: "Mark resolved", kind: complete, roles: [grievance_officer], requires: [remarks], notify: [requester], source: "BRIEF §A.3" }
+      - { id: confirm, from: AWAITING_CONFIRMATION, to: CONFIRMED, action: "Confirm resolution", kind: approve, roles: [complainant], notify: [grievance_officer], source: "BRIEF §A.3" }
+      - { id: close, from: CONFIRMED, to: CLOSED, action: "Close case", kind: complete, roles: [grievance_officer], requires: [remarks], notify: [requester], source: "BRIEF §A.3" }
+      - { id: auto_close, from: AWAITING_CONFIRMATION, to: CLOSED, action: "Close automatically (no response in 7 days)", kind: complete, trigger: system, after: { days: 7, from: enteredState }, notify: [requester], source: "A-3" }
+      - { id: escalate, from: [SUBMITTED, FORWARDED, ATR_SUBMITTED], to: ESCALATED, action: "Escalate to District Health Officer", kind: escalate, trigger: system, after: { days: 15, from: createdAt }, notify: [district_health_officer], source: "BRIEF §A.4" }
+      - { id: direct_action, from: ESCALATED, to: FORWARDED, action: "Direct department to act", kind: forward, roles: [district_health_officer], requires: [assignee, remarks], notify: [assignee, grievance_officer], source: "A-4" }
+
+pages:
+  - { key: landing, label: "Home", route: "/", type: landing, module: public, public: true, purpose: "Explain the system, the complainant journey and how cases move", source: standard }
+  - { key: workflowGuide, label: "Workflow Guide", route: "/workflow-guide", type: guide, module: public, public: true, purpose: "Interactive flowchart of grievance redressal incl. escalation and auto-close", source: standard }
+  - { key: lodgeGrievance, label: "Lodge a grievance", route: "/lodge", type: public-form, module: public, public: true, entity: grievance, purpose: "Complaint form with mobile OTP verification; returns reference number", actions: [submit], related: [trackGrievance], source: "BRIEF §A.1" }
+  - { key: trackGrievance, label: "Track grievance", route: "/track", type: public-track, module: public, public: true, entity: grievance, workflow: grievance_flow, purpose: "Status timeline by reference number + mobile OTP; confirm resolution", actions: [confirm], source: "BRIEF §A.1" }
+  - { key: login, label: "Officer login", route: "/login", type: auth, module: auth, public: true, purpose: "Login, OTP, forgot and reset password for officers", source: standard }
+  - { key: dashboard, label: "Dashboard", route: "/dashboard", type: dashboard, module: core, purpose: "Role-specific KPIs, queue and charts", source: standard }
+  - { key: grievances, label: "Grievances", route: "/grievances", type: list, module: grievance, entity: grievance, workflow: grievance_flow, purpose: "Scoped work queue with search, filters and SLA ageing", actions: [view, forward, resolve_directly, submit_atr, mark_resolved, close, direct_action, export], related: [grievanceDetail], source: "BRIEF §A.2" }
+  - { key: grievanceDetail, label: "Grievance detail", route: "/grievances/[id]", type: detail, module: grievance, entity: grievance, workflow: grievance_flow, parent: grievances, purpose: "Full record, documents, timeline and workflow actions", source: "BRIEF §A.2" }
+  - { key: reportsIndex, label: "Reports", route: "/reports", type: report-index, module: reports, purpose: "List of reports available to the role", source: standard }
+  - { key: reportPendency, label: "Hospital-wise pendency", route: "/reports/pendency", type: report, module: reports, purpose: "Open grievances and ageing by hospital", source: "BRIEF §A.5" }
+  - { key: reportCategoryTrend, label: "Category trends", route: "/reports/category-trends", type: report, module: reports, purpose: "Grievance volume by category over time", source: "BRIEF §A.5" }
+  - { key: reportSla, label: "SLA compliance", route: "/reports/sla", type: report, module: reports, purpose: "Share of grievances closed within 15 days, by district and hospital", source: "BRIEF §A.5" }
+  - { key: mastersHospitals, label: "Hospitals", route: "/masters/hospitals", type: master, module: masters, entity: hospital, purpose: "Maintain hospital list", source: "BRIEF §A.1" }
+  - { key: mastersDistricts, label: "Districts", route: "/masters/districts", type: master, module: masters, entity: district, purpose: "Maintain district list", source: "BRIEF §A.4" }
+  - { key: mastersDepartments, label: "Departments", route: "/masters/departments", type: master, module: masters, entity: department, purpose: "Maintain departments", source: "BRIEF §A.2" }
+  - { key: mastersCategories, label: "Grievance categories", route: "/masters/categories", type: master, module: masters, entity: grievance_category, purpose: "Maintain complaint categories", source: "BRIEF §A.1" }
+  - { key: users, label: "Users", route: "/admin/users", type: users, module: admin, entity: app_user, purpose: "Officer accounts and role/unit assignment", source: standard }
+  - { key: permissions, label: "Permission matrix", route: "/admin/permissions", type: permissions, module: admin, purpose: "Page-level View/Add/Edit/Delete per role", source: standard }
+  - { key: audit, label: "Audit log", route: "/admin/audit", type: audit, module: admin, purpose: "Logins, changes, status and permission changes", source: standard }
+  - { key: notifications, label: "Notifications", route: "/notifications", type: notifications, module: core, purpose: "In-app notifications linked to records", source: standard }
+  - { key: profile, label: "My profile", route: "/profile", type: profile, module: core, purpose: "Own details, password, language, theme", source: standard }
+  - { key: forbidden, label: "Access denied", route: "/403", type: system, module: system, public: true, purpose: "403 and other system pages", source: standard }
+
+permissions:
+  grievance_officer:
+    dashboard: [view]
+    grievances: [view, edit]
+    reportsIndex: [view]
+    reportPendency: [view]
+    reportCategoryTrend: [view]
+    reportSla: [view]
+    notifications: [view]
+    profile: [view, edit]
+  department_head:
+    dashboard: [view]
+    grievances: [view, edit]
+    notifications: [view]
+    profile: [view, edit]
+  district_health_officer:
+    dashboard: [view]
+    grievances: [view, edit]
+    reportsIndex: [view]
+    reportPendency: [view]
+    reportCategoryTrend: [view]
+    reportSla: [view]
+    notifications: [view]
+    profile: [view, edit]
+  state_monitoring_cell:
+    dashboard: [view]
+    grievances: [view]
+    reportsIndex: [view]
+    reportPendency: [view]
+    reportCategoryTrend: [view]
+    reportSla: [view]
+    audit: [view]
+    notifications: [view]
+    profile: [view, edit]
+  state_admin:
+    dashboard: [view]
+    mastersHospitals: [view, add, edit, delete]
+    mastersDistricts: [view, add, edit, delete]
+    mastersDepartments: [view, add, edit, delete]
+    mastersCategories: [view, add, edit, delete]
+    users: [view, add, edit, delete]
+    permissions: [view, edit]
+    audit: [view]
+    notifications: [view]
+    profile: [view, edit]
+
+reports:
+  - { id: pendency, pageKey: reportPendency, title: "Hospital-wise pendency", audience: [grievance_officer, district_health_officer, state_monitoring_cell], question: "Where are grievances stuck and for how long?", dimensions: [district, hospital, department], measures: ["open count", "average age (days)", "count > 15 days"], filters: [dateRange, district, hospital, category], exports: [xlsx, pdf], source: "BRIEF §A.5" }
+  - { id: category_trend, pageKey: reportCategoryTrend, title: "Category trends", audience: [grievance_officer, district_health_officer, state_monitoring_cell], question: "Which complaint types are rising?", dimensions: [month, category], measures: ["grievances lodged"], filters: [dateRange, district, hospital], exports: [xlsx, pdf], source: "BRIEF §A.5" }
+  - { id: sla, pageKey: reportSla, title: "SLA compliance", audience: [grievance_officer, district_health_officer, state_monitoring_cell], question: "What share is closed within 15 days?", dimensions: [district, hospital, month], measures: ["closed within 15 days", "closed after 15 days", "compliance %"], filters: [dateRange, district], exports: [xlsx, pdf], source: "BRIEF §A.5" }
+
+notifications:
+  - { id: n_forward, event: "grievance_flow.forward", recipients: [assignee, requester], channels: [inApp, sms], message: "Grievance {ref} forwarded to {department}", source: "BRIEF §A.2" }
+  - { id: n_atr, event: "grievance_flow.submit_atr", recipients: [grievance_officer], channels: [inApp], message: "Action-taken report received for {ref}", source: "BRIEF §A.2" }
+  - { id: n_resolved, event: "grievance_flow.mark_resolved", recipients: [requester], channels: [sms], message: "Grievance {ref} resolved. Confirm on the tracking page within 7 days.", source: "BRIEF §A.3" }
+  - { id: n_escalate, event: "grievance_flow.escalate", recipients: [district_health_officer], channels: [inApp, email], message: "{ref} pending over 15 days at {hospital}", source: "BRIEF §A.4" }
+  - { id: n_closed, event: "grievance_flow.close", recipients: [requester], channels: [sms], message: "Grievance {ref} closed.", source: "BRIEF §A.3" }
+
+integrations:
+  - { id: sms_gateway, system: "SMS gateway", purpose: "Mobile OTP and status SMS", simulation: "OTP prefilled in demo mode; sent SMS listed in a demo outbox", source: "BRIEF §A.1" }
+
+story:
+  what: "One portal to lodge, route and track complaints about public hospitals."
+  why: "Complainants get no status and nobody above the hospital sees what is pending."
+  problems: ["No tracking for complainants", "No routing to the responsible department", "No escalation when cases stall", "No district or state view"]
+  users: "Complainants (no account), Grievance Officers, Department Heads, District Health Officers, State Monitoring Cell"
+  afterSubmit: "The complainant gets a reference number; the hospital's Grievance Officer screens the case."
+  receives: "Grievance Officer of the selected hospital"
+  reviews: "Grievance Officer — resolves directly or forwards to Medicine, Pharmacy, Housekeeping or Administration"
+  decides: "Department Head reports action taken; Grievance Officer marks it resolved; the complainant confirms"
+  next: "Anything pending beyond 15 days escalates to the District Health Officer"
+  completion: "Closed after confirmation, or automatically 7 days after resolution without response"
+  reports: "Hospital-wise pendency, category trends and SLA compliance for officers, districts and the state"
+
+demoProfiles:
+  - { id: p_go_mehsana, name: "Rakesh Parmar", designation: "Grievance Officer", orgUnit: "General Hospital, Mehsana", role: grievance_officer, story: "9 awaiting screening, 2 ATRs to review, 1 near escalation" }
+  - { id: p_dh_pharmacy, name: "Dr. Hetal Desai", designation: "Head, Pharmacy", orgUnit: "General Hospital, Mehsana", role: department_head, story: "4 forwarded medicine-shortage complaints" }
+  - { id: p_dho_mehsana, name: "Dr. Imran Shaikh", designation: "District Health Officer", orgUnit: "Mehsana District", role: district_health_officer, story: "3 escalated cases from 2 hospitals" }
+  - { id: p_smc, name: "Kavya Iyer", designation: "Deputy Director, Monitoring", orgUnit: "State Monitoring Cell", role: state_monitoring_cell, story: "Compares 6 districts" }
+  - { id: p_admin, name: "Nirav Trivedi", designation: "System Administrator", orgUnit: "State Health Department", role: state_admin, story: "Recently added a hospital" }
+  - { id: p_complainant, name: "Meera Solanki", designation: "", orgUnit: "Mehsana", role: complainant, story: "Tracks GRV awaiting her confirmation" }
+
+questions:
+  - { id: Q1, question: "Can the Grievance Officer reject an inadmissible complaint? The brief only mentions resolve or forward.", default: "No rejection; inadmissible complaints are resolved with a remark", blocks: [grievance_flow], status: open, answer: "" }
+  - { id: Q2, question: "If the complainant is not satisfied, can they reopen the case?", default: "No reopen in this phase; complainant lodges a new grievance", blocks: [grievance_flow], status: open, answer: "" }
+  - { id: Q3, question: "What can the District Health Officer do with an escalated case?", default: "Direct the department to act (back to Forwarded) with remarks", blocks: [grievance_flow, district_health_officer], status: open, answer: "" }
+  - { id: Q4, question: "Who maintains hospitals, categories, users and permissions?", default: "A State Administrator role", blocks: [state_admin], status: open, answer: "" }
+
+assumptions:
+  - { id: A-1, text: "A State Administrator role maintains masters, users and permissions", reason: "Brief names no administering role but masters and users must be maintained", impact: "One extra role and admin pages", status: open }
+  - { id: A-3, text: "The 7-day closure without complainant response happens automatically", reason: "Brief says the officer closes after 7 days but not whether a manual step is needed", impact: "If manual, auto_close becomes a Grievance Officer action", status: open }
+  - { id: A-4, text: "District Health Officer can send an escalated case back to the department with directions", reason: "Brief defines escalation but not the DHO's action", impact: "Escalated state outcome changes", status: open }
+  - { id: A-5, text: "No brand guide; design derives from government health context", reason: "No brand inputs supplied", impact: "Visual direction may change", status: open }
+  - { id: A-6, text: "Incident date and supporting document fields are collected", reason: "Standard for complaint forms; brief lists no fields", impact: "Two form fields", status: open }

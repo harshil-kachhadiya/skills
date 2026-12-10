@@ -1,0 +1,46 @@
+specVersion: 1
+project:
+  name: Fixture Grievance Portal
+  domain: public-grievance
+  summary: Minimal fixture used by harshil-wireframe-qa's own tests and evals.
+  pattern: case-management
+  tier: pitch
+roles:
+  - id: officer
+    label: Officer
+    type: internal
+    source: standard
+  - id: supervisor
+    label: Supervisor
+    type: internal
+    source: standard
+  - id: citizen
+    label: Citizen
+    type: public
+    source: standard
+pages:
+  - key: dashboard
+    label: Dashboard
+    route: /dashboard
+    type: dashboard
+    module: core
+    purpose: Officer landing page
+    source: standard
+  - key: grievances
+    label: Grievances
+    route: /grievances
+    type: list
+    module: grievances
+    purpose: List of grievances
+    source: standard
+  - key: masters
+    label: Masters
+    route: /masters
+    type: master
+    module: masters
+    purpose: Reference data
+    source: standard
+permissions:
+  officer:
+    grievances: [view, edit]
+    masters: [view]

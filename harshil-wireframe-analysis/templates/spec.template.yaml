@@ -1,0 +1,193 @@
+# =====================================================================================
+# spec.yaml — single source of truth for a wireframe project
+# Written by harshil-wireframe-analysis. Read by harshil-wireframe-skill (build),
+# harshil-wireframe-qa (testing) and harshil-wireframe-handoff (demo + backend handoff).
+#
+# Copy to docs/analysis/spec.yaml, replace every example value, delete what does not apply.
+# The rows below are illustrative fragments (they reference roles not declared here).
+# A complete, validating example: examples/healthcare-grievance.spec.yaml
+# Rules:
+#   * ids: lowercase snake_case (roles, entities, fields, workflows, reports...)
+#   * page keys: camelCase (they become route/permission keys in code)
+#   * workflow state keys: UPPER_SNAKE_CASE, using the client's own status words
+#   * source: "<doc id> §<section>" from `sources`, or an assumption id "A-3", or "standard"
+#     (only for the standard capabilities listed in references/extraction-method.md §8)
+# Validate:  python scripts/validate-spec.py docs/analysis/spec.yaml
+# Render:    python scripts/render-docs.py docs/analysis/spec.yaml --out docs/analysis
+# =====================================================================================
+
+specVersion: 1
+
+project:
+  name: "Hospital Grievance Redressal System"      # client's own name for the system
+  shortName: "HGRS"
+  client: "Commissionerate of Health, Gujarat"
+  domain: healthcare                                 # free text: healthcare | training | finance | ...
+  pattern: approval-chain                            # approval-chain | lifecycle | case-management | registry | scheduling | mixed
+  tier: full                                         # pitch (tender demo) | full (complete wireframe)
+  summary: "Patients and relatives lodge complaints about public hospitals; officers resolve or route them within SLA."
+  operator: "State health department"
+  beneficiaries: "Patients and relatives using public hospitals"
+  problem: "Complaints are written in registers, never tracked, and nobody sees pendency."
+  objectives:
+    - { id: O1, text: "Dispose grievances within 15 days", measure: "% disposed within SLA", source: "SRS §1.3" }
+  scope:
+    in: ["Online lodging and tracking", "Hospital and department workflow", "District escalation", "MIS reports"]
+    out: ["Payment of compensation", "Integration with hospital HMIS"]
+  languages: [en, gu]                                # first = default
+  accessibility: "GIGW 3.0 / WCAG 2.2 AA"
+  brandInputs: "Department logo; official colour navy"   # what exists to derive the design from
+  stack:                                             # discovery result; leave existing: false for a new project
+    existing: false
+    framework: "Next.js (App Router)"
+    notes: ""
+
+sources:                                             # every requirement document read, completely
+  - { id: SRS, title: "Software Requirement Specification v1.2", file: "HGRS_SRS_v1.2.pdf", pages: 48 }
+
+orgUnits:                                            # client's organisation hierarchy, top → bottom
+  levels: [state, district, hospital, department]
+
+roles:
+  - id: complainant
+    label: "Complainant"
+    type: public                                     # public | internal | external-system
+    description: "Patient or relative lodging a complaint"
+    scope: own                                       # own | assigned | all | any orgUnits level, e.g. hospital
+    home: trackGrievance                             # page key opened after login / for this role
+    responsibilities:
+      creates: ["Grievance"]
+      actsOn: ["Clarification requests"]
+      approves: []
+      monitors: ["Own grievance status"]
+    dashboard:                                       # what this role looks at first; empty for public roles without login
+      kpis: []
+      queue: ""
+      charts: []
+    source: "SRS §2.1"
+  - id: grievance_officer
+    label: "Grievance Officer"
+    type: internal
+    description: "Hospital-level officer who screens, resolves or forwards complaints"
+    scope: hospital
+    home: dashboard
+    responsibilities:
+      creates: ["Forwarding note", "Closure remark"]
+      actsOn: ["New grievances", "Action-taken reports"]
+      approves: ["Closure"]
+      monitors: ["Hospital pendency and SLA"]
+    dashboard:
+      kpis:
+        - { label: "New today", definition: "grievances in hospital with status SUBMITTED created today" }
+        - { label: "Pending > 10 days", definition: "open grievances in hospital older than 10 days" }
+      queue: "Grievances awaiting screening"
+      charts:
+        - { question: "Is pendency rising?", type: line }
+        - { question: "Which category drives complaints?", type: bar }
+    source: "SRS §2.2"
+
+entities:
+  - id: grievance
+    label: "Grievance"
+    kind: transactional                              # transactional | master | system
+    idPrefix: "GRV"
+    refFormat: "HGRS/{YYYY}/{seq:6}"                 # only if the requirement defines one
+    workflow: grievance_flow
+    fields:
+      - { id: complainant_name, label: "Complainant name", type: text, required: true, validation: { maxLength: 100 }, autofill: fullName, source: "SRS §5.1" }
+      - { id: mobile, label: "Mobile number", type: tel, required: true, validation: { pattern: "[6-9][0-9]{9}" }, autofill: phone, sensitive: true, source: "SRS §5.1" }
+      - { id: hospital_id, label: "Hospital", type: reference, ref: hospital, required: true, source: "SRS §5.1" }
+      - { id: category_id, label: "Category", type: reference, ref: grievance_category, required: true, source: "SRS §5.1" }
+      - { id: description, label: "Grievance details", type: textarea, required: true, validation: { minLength: 30, maxLength: 2000 }, source: "SRS §5.1" }
+    relations:
+      - { to: hospital, type: many-to-one, via: hospital_id }
+    source: "SRS §5.1"
+  - id: hospital
+    label: "Hospital"
+    kind: master
+    idPrefix: "HSP"
+    fields:
+      - { id: name, label: "Hospital name", type: text, required: true, source: "SRS §6.1" }
+      - { id: district_id, label: "District", type: reference, ref: district, required: true, source: "SRS §6.1" }
+    source: "SRS §6.1"
+  # field types: text | textarea | number | money | email | tel | date | datetime | time | select | multiselect |
+  #              radio | checkbox | boolean | file | reference | richtext
+  # select/radio/multiselect need `options: [..]` (fixed list) ; reference needs `ref: <entity id>`
+  # optional field keys: dependsOn (field id), autofill (Alt+Z kind), sensitive (mask in demo data), unique
+
+workflows:
+  - id: grievance_flow
+    label: "Grievance redressal"
+    entity: grievance
+    pageKey: grievances                              # permission key whose 'edit' right gates actions
+    initial: SUBMITTED
+    states:
+      SUBMITTED:   { label: "Submitted",    kind: start,         owner: grievance_officer, slaDays: 2, description: "Lodged, awaiting screening" }
+      FORWARDED:   { label: "Forwarded",    kind: active,        owner: department_head,   slaDays: 10, description: "With the department for action" }
+      DISPOSED:    { label: "Disposed",     kind: final-success, description: "Closed after action" }
+      REJECTED:    { label: "Rejected",     kind: final-failure, description: "Not admissible" }
+      # kind: start | active | waiting | parallel | final-success | final-failure
+      # parallel states add: parallel: { approvers: [role ids], quorum: all | any | <number> }
+    transitions:
+      - { id: forward, from: SUBMITTED, to: FORWARDED, action: "Forward to department", kind: forward, roles: [grievance_officer], requires: [assignee, remarks], notify: [assignee, requester], source: "SRS §4.2" }
+      - { id: reject, from: SUBMITTED, to: REJECTED, action: "Reject", kind: reject, roles: [grievance_officer], requires: [reason], notify: [requester], source: "SRS §4.2" }
+      - { id: dispose, from: FORWARDED, to: DISPOSED, action: "Dispose", kind: complete, roles: [department_head], requires: [remarks], notify: [requester], source: "SRS §4.3" }
+      # kind: submit | forward | approve | reject | return | resubmit | escalate | complete | reopen | cancel | issue
+      #   issue = hand over custody of a tracked item (equipment checkout, key/card issuance) — not forward (route to
+      #   another handler) and not return (send back for revision). The item physically coming back is its own
+      #   "complete" transition to a final state.
+      # automatic transitions: trigger: system and NO roles, plus either
+      #   after: { days: 15, from: createdAt | enteredState | <a date/datetime field id on this entity> }
+      #     (time: SLA escalation, auto-close, deemed approval, or N days after a stored due date field)
+      #   when: "other_workflow.transition_id" | "feedback submitted"  (event: waitlist promotion, cascade completion)
+      # guards in plain words, e.g. guard: "amount <= approval limit L1 (₹5 lakh)" ; segregation of duties: guard: "actor is not the requester"
+
+pages:
+  - { key: landing, label: "Home", route: "/", type: landing, module: public, purpose: "Explain the system to first-time visitors", public: true, source: standard }
+  - { key: workflowGuide, label: "Workflow Guide", route: "/workflow-guide", type: guide, module: public, purpose: "Explain every process with interactive flowcharts", public: true, source: standard }
+  - { key: lodgeGrievance, label: "Lodge grievance", route: "/lodge", type: public-form, module: public, entity: grievance, purpose: "Public complaint form with mobile OTP", public: true, actions: [submit], source: "SRS §3.1" }
+  - { key: trackGrievance, label: "Track grievance", route: "/track", type: public-track, module: public, entity: grievance, purpose: "Status by reference number and mobile", public: true, source: "SRS §3.2" }
+  - { key: dashboard, label: "Dashboard", route: "/dashboard", type: dashboard, module: core, purpose: "Role-specific work and KPIs", source: standard }
+  - { key: grievances, label: "Grievances", route: "/grievances", type: list, module: grievance, entity: grievance, workflow: grievance_flow, purpose: "Work queue and search", actions: [view, forward, reject, dispose, export], related: [grievanceDetail], source: "SRS §4.1" }
+  - { key: grievanceDetail, label: "Grievance detail", route: "/grievances/[id]", type: detail, module: grievance, entity: grievance, parent: grievances, purpose: "Full record, timeline, actions", source: "SRS §4.1" }
+  # type: landing | guide | public-form | public-track | auth | dashboard | list | detail | form | wizard | master |
+  #       report | report-index | calendar | board | grid | settings | permissions | users | cms | audit | notifications | profile | system
+  # Access: `public: true` for unauthenticated pages; every other page gets its roles ONLY from `permissions`.
+  # detail/form pages with `parent` inherit the parent's permission key (do not list them in `permissions`).
+
+permissions:                                         # role → page key → actions (view implied by add/edit/delete)
+  grievance_officer:
+    dashboard: [view]
+    grievances: [view, edit]
+
+reports:
+  - { id: hospital_pendency, pageKey: reportPendency, title: "Hospital-wise pendency", audience: [grievance_officer], question: "Where are grievances stuck?", dimensions: [hospital, category], measures: ["open count", "average age (days)"], filters: [dateRange, district, category], exports: [xlsx, pdf], source: "SRS §7.1" }
+
+notifications:
+  - { id: n_forwarded, event: "grievance_flow.forward", recipients: [assignee, requester], channels: [inApp, sms], message: "Grievance {ref} forwarded to {department}", source: "SRS §4.2" }
+  # channels: inApp | email | sms | whatsapp  (anything except inApp is simulated in the wireframe)
+
+integrations:
+  - { id: sms_gateway, system: "State SMS gateway", purpose: "OTP and status SMS", simulation: "Show sent SMS in a demo outbox", source: "SRS §8.2" }
+
+story:                                               # answers to the 12 landing-page questions, from the documents
+  what: "One portal to lodge, route and track complaints about public hospitals."
+  why: "Complaints in paper registers are lost and nobody can see pendency."
+  problems: ["No tracking for complainants", "No SLA visibility", "No district-level oversight"]
+  users: "Complainants, Grievance Officers, Department Heads, District Health Officers, State Monitoring Cell"
+  afterSubmit: "The hospital's Grievance Officer screens it within 2 days."
+  receives: "Grievance Officer of the selected hospital"
+  reviews: "Grievance Officer"
+  decides: "Grievance Officer rejects inadmissible complaints; Department Head disposes after action"
+  next: "Forwarded to the concerned department; escalated to the District Health Officer after 15 days"
+  completion: "Disposed with remarks; complainant notified by SMS"
+  reports: "Hospital-wise pendency, category trends, SLA compliance"
+
+demoProfiles:
+  - { id: p_officer_1, name: "Rakesh Parmar", designation: "Grievance Officer", orgUnit: "Civil Hospital, Mehsana", role: grievance_officer, story: "14 items in queue, 2 breaching SLA" }
+
+questions:                                           # asked once, as one batch, each with a proposed default
+  - { id: Q1, question: "Can a Department Head reject, or only dispose?", default: "Only dispose; rejection stays with the Grievance Officer", blocks: [grievance_flow], status: open, answer: "" }
+
+assumptions:
+  - { id: A-1, text: "A State Administrator role manages masters and users", reason: "SRS names no administering role", impact: "Extra role and admin pages", status: open }

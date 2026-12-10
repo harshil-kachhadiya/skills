@@ -1,0 +1,10 @@
+defects:
+  - id: D-001
+    title: Toast auto-dismiss timing felt slightly long on slow connections
+    severity: minor
+    role: officer
+    page: grievances
+    repro: Create a grievance as officer on a throttled connection.
+    expected: Toast dismisses within 4-6s per toast.config.ts.
+    actual: Dismissed at 6.2s, just outside the documented range.
+    status: fixed

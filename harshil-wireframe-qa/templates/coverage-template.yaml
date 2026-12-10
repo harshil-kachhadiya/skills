@@ -1,0 +1,30 @@
+# docs/qa/coverage.yaml — one entry per internal role actually walked in Phase 4. Set each
+# check to true only after doing it this session with a tool against the running project
+# (references/severity-and-gating.md §5) — never true by assumption or by reading source.
+#
+# checks (all required, booleans):
+#   crud                  full create/read/update/delete exercised where permitted
+#   permissions_enforced  tried at least one action the role should NOT be able to do, confirmed blocked
+#   altz                  Alt+Z autofill exercised on at least one form
+#   pagination            incl. Go-to-page, incl. an out-of-range page number
+#   toast                 a success/error toast actually observed
+#   theme_toggle          light/dark toggle exercised for this role
+#   responsive            at least one breakpoint pass done for this role (see responsive-visual-review.md)
+
+coverage:
+  - role: officer
+    pages_walked: [dashboard, grievances, grievanceDetail, masters]
+    checks:
+      crud: true
+      permissions_enforced: true
+      altz: true
+      pagination: true
+      toast: true
+      theme_toggle: true
+      responsive: true
+    notes: ""
+
+  # - role: citizen
+  #   pages_walked: [...]
+  #   checks: {crud: true, permissions_enforced: true, altz: true, pagination: true, toast: true, theme_toggle: true, responsive: true}
+  #   notes: ""

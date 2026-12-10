@@ -1,0 +1,21 @@
+coverage:
+  - role: officer
+    pages_walked: [dashboard, grievances, grievanceDetail, masters]
+    checks:
+      crud: true
+      permissions_enforced: true
+      altz: true
+      pagination: true
+      toast: true
+      theme_toggle: true
+      responsive: true
+  - role: supervisor
+    pages_walked: [dashboard, grievances]
+    checks:
+      crud: true
+      permissions_enforced: true
+      altz: true
+      pagination: true
+      toast: true
+      theme_toggle: true
+      responsive: true

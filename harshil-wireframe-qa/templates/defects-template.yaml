@@ -1,0 +1,29 @@
+# docs/qa/defects.yaml — one entry per defect found during the walkthrough (functional, accessibility
+# or visual). Log each one as you find it, not reconstructed afterward from memory.
+#
+# severity: critical | major | minor | cosmetic  — see references/severity-and-gating.md §1
+# status:   open | fixed | wontfix              — "fixed" only after you re-tested and it no longer reproduces
+#
+# report-compile.py requires every field below on every entry, and will refuse the file
+# (exit 2) if a severity/status value is misspelled or an id is duplicated.
+
+defects:
+  - id: D-001
+    title: Officer without Delete permission can still delete a grievance
+    severity: critical
+    role: officer
+    page: grievances
+    repro: "Log in as officer (no delete permission per matrix). Open Grievances list. Click the delete icon on row GRV-2026-00143."
+    expected: "Delete control hidden or disabled; the action is blocked even if attempted directly."
+    actual: "Delete succeeds; record removed from the list."
+    status: open
+
+  # - id: D-002
+  #   title: ...
+  #   severity: minor
+  #   role: ...
+  #   page: ...
+  #   repro: ...
+  #   expected: ...
+  #   actual: ...
+  #   status: open

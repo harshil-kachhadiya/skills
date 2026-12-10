@@ -1,0 +1,406 @@
+# Reference result for evals/scenarios.md Scenario B (mixed: batch lifecycle + nomination approval).
+specVersion: 1
+
+project:
+  name: "Training Management System"
+  shortName: "TMS"
+  client: "State Administrative Training Institute"
+  domain: training
+  pattern: mixed
+  tier: full
+  summary: "Plans the annual training calendar, takes department nominations through reporting-authority approval, confirms seats with a waitlist, records attendance and feedback, and issues certificates."
+  operator: "State Administrative Training Institute"
+  beneficiaries: "Government officers attending training"
+  problem: "Nominations, seat confirmation, attendance and certificates are handled on paper and email, so capacity, compliance and faculty feedback are not visible."
+  objectives:
+    - { id: O1, text: "Fill every batch up to capacity with approved nominees", measure: "seats filled %", source: "BRIEF §B.3" }
+    - { id: O2, text: "Certify only officers with ≥ 80% attendance and feedback submitted", measure: "certificates issued vs eligible", source: "BRIEF §B.4" }
+  scope:
+    in: ["Annual calendar", "Batches, sessions, venues, faculty", "Nomination and approval", "Seat confirmation and waitlist", "Attendance", "Feedback", "Certificates", "Reports"]
+    out: ["Faculty honorarium payments", "Hostel allotment"]
+  languages: [en]
+  accessibility: "WCAG 2.2 AA"
+  brandInputs: "None supplied (A-5)"
+  stack: { existing: false, framework: "Next.js (App Router)", notes: "" }
+
+sources:
+  - { id: BRIEF, title: "Scenario B brief — Training management", file: "evals/scenarios.md", pages: 1 }
+
+orgUnits:
+  levels: [state, department]
+
+roles:
+  - id: institute_admin
+    label: "Institute Administrator"
+    type: internal
+    description: "Plans the annual calendar, programmes, batches and venues; maintains users and masters"
+    scope: all
+    home: dashboard
+    responsibilities: { creates: ["Programmes", "Batches", "Sessions"], actsOn: [], approves: [], monitors: ["Calendar delivery"] }
+    dashboard:
+      kpis:
+        - { label: "Batches this quarter", definition: "batches with start date in current quarter" }
+        - { label: "Batches without faculty", definition: "batches having a session with no faculty assigned" }
+        - { label: "Training hours delivered (FY)", definition: "sum of session hours for completed sessions in financial year" }
+      queue: "Batches planned in the next 60 days"
+      charts:
+        - { question: "How is delivery tracking against the calendar each month?", type: bar }
+    source: "A-2"
+  - id: department_nodal
+    label: "Department Training Nodal Officer"
+    type: internal
+    description: "Nominates officers of the department to batches"
+    scope: department
+    home: dashboard
+    responsibilities: { creates: ["Nominations"], actsOn: [], approves: [], monitors: ["Department training hours"] }
+    dashboard:
+      kpis:
+        - { label: "Nominations awaiting approval", definition: "department nominations in NOMINATED" }
+        - { label: "Officers trained this FY", definition: "distinct department officers with CERTIFIED nominations in FY" }
+        - { label: "Average hours per officer", definition: "department training hours ÷ officers trained, FY" }
+      queue: "Open batches accepting nominations"
+      charts:
+        - { question: "Which programmes is my department using?", type: bar }
+    source: "BRIEF §B.2"
+  - id: reporting_authority
+    label: "Reporting Authority"
+    type: internal
+    description: "Approves or rejects nominations of officers reporting to them"
+    scope: assigned
+    home: dashboard
+    responsibilities: { creates: [], actsOn: ["Nominations of my officers"], approves: ["Nomination"], monitors: ["Team training"] }
+    dashboard:
+      kpis:
+        - { label: "Awaiting my approval", definition: "nominations in NOMINATED where reporting authority = me" }
+        - { label: "Team members in training this month", definition: "my officers with CONFIRMED nominations in batches running this month" }
+      queue: "Nominations awaiting my approval"
+      charts: []
+    source: "BRIEF §B.2"
+  - id: course_coordinator
+    label: "Course Coordinator"
+    type: internal
+    description: "Confirms seats up to capacity, manages the waitlist, marks attendance"
+    scope: assigned
+    home: dashboard
+    responsibilities: { creates: ["Attendance"], actsOn: ["Approved nominations", "Waitlist"], approves: ["Seat confirmation"], monitors: ["Batch fill and attendance"] }
+    dashboard:
+      kpis:
+        - { label: "Seats filled (upcoming batches)", definition: "confirmed ÷ capacity for my batches starting in 30 days" }
+        - { label: "Waitlisted officers", definition: "nominations in WAITLISTED for my batches" }
+        - { label: "Attendance pending today", definition: "sessions today without attendance marked" }
+      queue: "Approved nominations awaiting seat decision"
+      charts:
+        - { question: "Which of my batches are under-filled?", type: bar }
+        - { question: "Is attendance holding up across sessions?", type: line }
+    source: "BRIEF §B.3"
+  - id: faculty
+    label: "Faculty"
+    type: internal
+    description: "Delivers sessions; sees schedule and feedback scores"
+    scope: assigned
+    home: dashboard
+    responsibilities: { creates: [], actsOn: [], approves: [], monitors: ["My sessions", "My feedback"] }
+    dashboard:
+      kpis:
+        - { label: "My sessions this week", definition: "sessions assigned to me in current week" }
+        - { label: "My average feedback (FY)", definition: "average rating across feedback for my sessions in FY" }
+      queue: "My upcoming sessions"
+      charts:
+        - { question: "How is my feedback trending by batch?", type: line }
+    source: "BRIEF §B.5"
+  - id: officer
+    label: "Officer (Participant)"
+    type: internal
+    description: "Attends training, submits feedback, downloads certificates"
+    scope: own
+    home: dashboard
+    responsibilities: { creates: ["Feedback"], actsOn: [], approves: [], monitors: ["My trainings and certificates"] }
+    dashboard:
+      kpis:
+        - { label: "My upcoming trainings", definition: "my CONFIRMED nominations with batch start in future" }
+        - { label: "Feedback pending", definition: "my nominations in COMPLETED without feedback" }
+        - { label: "Certificates earned", definition: "my nominations in CERTIFIED" }
+      queue: "My nominations and their status"
+      charts: []
+    source: "BRIEF §B.4"
+
+entities:
+  - id: programme
+    label: "Programme"
+    kind: master
+    idPrefix: "PRG"
+    fields:
+      - { id: title, label: "Programme title", type: text, required: true, validation: { maxLength: 150 } }
+      - { id: category, label: "Category", type: select, options: [Induction, Refresher, Leadership, Digital governance, Finance and accounts], required: true }
+      - { id: duration_hours, label: "Duration (hours)", type: number, required: true, validation: { min: 2, max: 240 } }
+    source: "BRIEF §B.1"
+  - id: venue
+    label: "Venue"
+    kind: master
+    idPrefix: "VEN"
+    fields:
+      - { id: name, label: "Venue name", type: text, required: true }
+      - { id: seating, label: "Seating capacity", type: number, required: true, validation: { min: 5, max: 500 } }
+    source: "BRIEF §B.1"
+  - id: department
+    label: "Department"
+    kind: master
+    idPrefix: "DEP"
+    fields:
+      - { id: name, label: "Department name", type: text, required: true, unique: true }
+    source: "BRIEF §B.2"
+  - id: batch
+    label: "Batch"
+    kind: transactional
+    idPrefix: "BAT"
+    workflow: batch_lifecycle
+    fields:
+      - { id: programme_id, label: "Programme", type: reference, ref: programme, required: true }
+      - { id: venue_id, label: "Venue", type: reference, ref: venue, required: true }
+      - { id: start_date, label: "Start date", type: date, required: true }
+      - { id: end_date, label: "End date", type: date, required: true }
+      - { id: capacity, label: "Capacity", type: number, required: true, validation: { min: 5, max: 200 }, source: "BRIEF §B.3" }
+    relations:
+      - { to: programme, type: many-to-one, via: programme_id }
+      - { to: venue, type: many-to-one, via: venue_id }
+    source: "BRIEF §B.1"
+  - id: session
+    label: "Session"
+    kind: transactional
+    idPrefix: "SES"
+    fields:
+      - { id: batch_id, label: "Batch", type: reference, ref: batch, required: true }
+      - { id: topic, label: "Topic", type: text, required: true }
+      - { id: session_date, label: "Date", type: date, required: true }
+      - { id: start_time, label: "Start time", type: time, required: true }
+      - { id: hours, label: "Hours", type: number, required: true, validation: { min: 1, max: 8 } }
+      - { id: faculty_name, label: "Faculty", type: select, ref: app_user, required: true }
+    relations:
+      - { to: batch, type: many-to-one, via: batch_id }
+    source: "BRIEF §B.1"
+  - id: nomination
+    label: "Nomination"
+    kind: transactional
+    idPrefix: "NOM"
+    workflow: nomination_flow
+    fields:
+      - { id: batch_id, label: "Batch", type: reference, ref: batch, required: true }
+      - { id: officer_name, label: "Officer name", type: text, required: true, autofill: fullName }
+      - { id: employee_id, label: "Employee ID", type: text, required: true, validation: { maxLength: 12 } }
+      - { id: designation, label: "Designation", type: text, required: true }
+      - { id: department_id, label: "Department", type: reference, ref: department, required: true }
+      - { id: email, label: "Official email", type: email, required: true }
+    relations:
+      - { to: batch, type: many-to-one, via: batch_id }
+      - { to: department, type: many-to-one, via: department_id }
+    source: "BRIEF §B.2"
+  - id: attendance
+    label: "Attendance"
+    kind: system
+    idPrefix: "ATT"
+    fields:
+      - { id: session_id, label: "Session", type: reference, ref: session, required: true }
+      - { id: nomination_id, label: "Officer", type: reference, ref: nomination, required: true }
+      - { id: present, label: "Present", type: boolean, required: true }
+    source: "BRIEF §B.4"
+  - id: feedback
+    label: "Feedback"
+    kind: transactional
+    idPrefix: "FDB"
+    fields:
+      - { id: nomination_id, label: "Nomination", type: reference, ref: nomination, required: true }
+      - { id: content_rating, label: "Content rating", type: radio, options: ["1", "2", "3", "4", "5"], required: true }
+      - { id: faculty_rating, label: "Faculty rating", type: radio, options: ["1", "2", "3", "4", "5"], required: true }
+      - { id: comments, label: "Comments", type: textarea, validation: { maxLength: 1000 } }
+    source: "BRIEF §B.4"
+  - id: app_user
+    label: "User"
+    kind: system
+    idPrefix: "USR"
+    fields:
+      - { id: full_name, label: "Full name", type: text, required: true }
+      - { id: role, label: "Role", type: select, options: [Institute Administrator, Department Training Nodal Officer, Reporting Authority, Course Coordinator, Faculty, Officer], required: true }
+      - { id: department_id, label: "Department", type: reference, ref: department }
+    source: "A-2"
+
+workflows:
+  - id: batch_lifecycle
+    label: "Batch lifecycle"
+    entity: batch
+    pageKey: batches
+    initial: PLANNED
+    states:
+      PLANNED:          { label: "Planned", kind: start, owner: institute_admin, description: "On the annual calendar" }
+      NOMINATIONS_OPEN: { label: "Nominations open", kind: active, owner: course_coordinator, description: "Departments can nominate" }
+      IN_PROGRESS:      { label: "In progress", kind: active, owner: course_coordinator, description: "Sessions running; attendance marked" }
+      COMPLETED:        { label: "Completed", kind: final-success, description: "All sessions held" }
+      CANCELLED:        { label: "Cancelled", kind: final-failure, description: "Batch will not run" }
+    transitions:
+      - { id: open_nominations, from: PLANNED, to: NOMINATIONS_OPEN, action: "Open nominations", kind: forward, roles: [institute_admin], source: "A-3" }
+      - { id: start_batch, from: NOMINATIONS_OPEN, to: IN_PROGRESS, action: "Start batch", kind: forward, trigger: system, when: "batch start date reached", source: "A-3" }
+      - { id: complete_batch, from: IN_PROGRESS, to: COMPLETED, action: "Complete batch", kind: complete, roles: [course_coordinator], requires: [remarks], source: "A-3" }
+      - { id: cancel_batch, from: [PLANNED, NOMINATIONS_OPEN], to: CANCELLED, action: "Cancel batch", kind: cancel, roles: [institute_admin], requires: [reason], notify: [course_coordinator], source: "A-3" }
+  - id: nomination_flow
+    label: "Nomination to certificate"
+    entity: nomination
+    pageKey: nominations
+    initial: NOMINATED
+    states:
+      NOMINATED:  { label: "Nominated", kind: start, owner: reporting_authority, description: "Awaiting reporting authority" }
+      APPROVED:   { label: "Approved", kind: active, owner: course_coordinator, description: "Awaiting seat decision" }
+      WAITLISTED: { label: "Waitlisted", kind: waiting, owner: course_coordinator, description: "Batch full; moves up when a seat frees" }
+      CONFIRMED:  { label: "Seat confirmed", kind: active, owner: officer, description: "Officer attends the batch" }
+      COMPLETED:  { label: "Training completed", kind: waiting, owner: officer, description: "Feedback awaited; eligibility checked" }
+      CERTIFIED:  { label: "Certified", kind: final-success, description: "Certificate issued" }
+      NOT_ELIGIBLE: { label: "Not eligible for certificate", kind: final-failure, description: "Attendance below 80% or no feedback" }
+      REJECTED:   { label: "Rejected", kind: final-failure, description: "Nomination not approved" }
+      WITHDRAWN:  { label: "Withdrawn", kind: final-failure, description: "Officer withdrew" }
+    transitions:
+      - { id: approve, from: NOMINATED, to: APPROVED, action: "Approve nomination", kind: approve, roles: [reporting_authority], notify: [course_coordinator, department_nodal], source: "BRIEF §B.2" }
+      - { id: reject, from: NOMINATED, to: REJECTED, action: "Reject nomination", kind: reject, roles: [reporting_authority], requires: [reason], notify: [department_nodal], source: "BRIEF §B.2" }
+      - { id: confirm_seat, from: APPROVED, to: CONFIRMED, action: "Confirm seat", kind: approve, roles: [course_coordinator], guard: "confirmed nominations < batch capacity", notify: [officer, department_nodal], source: "BRIEF §B.3" }
+      - { id: waitlist, from: APPROVED, to: WAITLISTED, action: "Add to waitlist", kind: forward, roles: [course_coordinator], guard: "confirmed nominations = batch capacity", notify: [officer], source: "BRIEF §B.3" }
+      - { id: promote, from: WAITLISTED, to: CONFIRMED, action: "Move up from waitlist", kind: approve, trigger: system, when: "a confirmed nomination in the same batch is withdrawn (earliest waitlisted first)", notify: [officer], source: "BRIEF §B.3" }
+      - { id: withdraw, from: [CONFIRMED, WAITLISTED], to: WITHDRAWN, action: "Withdraw", kind: cancel, roles: [officer], requires: [reason], notify: [course_coordinator], source: "BRIEF §B.3" }
+      - { id: finish, from: CONFIRMED, to: COMPLETED, action: "Mark training completed", kind: complete, trigger: system, when: "batch_lifecycle.complete_batch", source: "BRIEF §B.4" }
+      - { id: certify, from: COMPLETED, to: CERTIFIED, action: "Issue certificate", kind: complete, trigger: system, when: "feedback submitted", guard: "attendance ≥ 80% of sessions", notify: [officer], source: "BRIEF §B.4" }
+      - { id: mark_not_eligible, from: COMPLETED, to: NOT_ELIGIBLE, action: "Mark not eligible", kind: complete, trigger: system, when: "feedback submitted or feedback window closed", guard: "attendance < 80% of sessions, or no feedback", notify: [officer], source: "BRIEF §B.4" }
+
+pages:
+  - { key: landing, label: "Home", route: "/", type: landing, module: public, public: true, purpose: "Explain the institute calendar, nomination journey and certification rule", source: standard }
+  - { key: workflowGuide, label: "Workflow Guide", route: "/workflow-guide", type: guide, module: public, public: true, purpose: "Batch lifecycle and nomination-to-certificate flow", source: standard }
+  - { key: login, label: "Login", route: "/login", type: auth, module: auth, public: true, purpose: "Login, forgot and reset password", source: standard }
+  - { key: dashboard, label: "Dashboard", route: "/dashboard", type: dashboard, module: core, purpose: "Role-specific dashboard", source: standard }
+  - { key: trainingCalendar, label: "Training calendar", route: "/calendar", type: calendar, module: calendar, entity: batch, purpose: "Annual calendar of batches and sessions (month, week, agenda)", related: [batches], source: "BRIEF §B.1" }
+  - { key: programmes, label: "Programmes", route: "/programmes", type: master, module: calendar, entity: programme, purpose: "Programme catalogue", source: "BRIEF §B.1" }
+  - { key: batches, label: "Batches", route: "/batches", type: list, module: calendar, entity: batch, workflow: batch_lifecycle, purpose: "Plan and run batches", actions: [view, open_nominations, complete_batch, cancel_batch], related: [batchDetail, trainingCalendar], source: "BRIEF §B.1" }
+  - { key: batchDetail, label: "Batch detail", route: "/batches/[id]", type: detail, module: calendar, entity: batch, parent: batches, purpose: "Sessions, faculty, nominees, waitlist, capacity", source: "BRIEF §B.1" }
+  - { key: sessions, label: "Sessions", route: "/sessions", type: list, module: calendar, entity: session, purpose: "Session schedule with faculty assignment", source: "BRIEF §B.1" }
+  - { key: nominations, label: "Nominations", route: "/nominations", type: list, module: nomination, entity: nomination, workflow: nomination_flow, purpose: "Nominate, approve, confirm seats, waitlist", actions: [add, approve, reject, confirm_seat, waitlist, withdraw], related: [nominationDetail], source: "BRIEF §B.2" }
+  - { key: nominationDetail, label: "Nomination detail", route: "/nominations/[id]", type: detail, module: nomination, entity: nomination, parent: nominations, purpose: "Nomination timeline and actions", source: "BRIEF §B.2" }
+  - { key: attendance, label: "Attendance", route: "/attendance", type: grid, module: delivery, entity: attendance, purpose: "Mark attendance per session (grid of officers × sessions)", source: "BRIEF §B.4" }
+  - { key: feedbackForm, label: "Feedback", route: "/feedback", type: form, module: delivery, entity: feedback, purpose: "Officer submits feedback after the batch", source: "BRIEF §B.4" }
+  - { key: certificates, label: "Certificates", route: "/certificates", type: list, module: delivery, entity: nomination, purpose: "Issued certificates with download", source: "BRIEF §B.4" }
+  - { key: reportsIndex, label: "Reports", route: "/reports", type: report-index, module: reports, purpose: "Available reports", source: standard }
+  - { key: reportHours, label: "Training hours by department", route: "/reports/hours", type: report, module: reports, purpose: "Training hours per department", source: "BRIEF §B.6" }
+  - { key: reportAttendance, label: "Attendance compliance", route: "/reports/attendance", type: report, module: reports, purpose: "Attendance against the 80% rule", source: "BRIEF §B.6" }
+  - { key: reportFeedback, label: "Faculty feedback", route: "/reports/feedback", type: report, module: reports, purpose: "Average feedback per faculty", source: "BRIEF §B.6" }
+  - { key: mastersVenues, label: "Venues", route: "/masters/venues", type: master, module: masters, entity: venue, purpose: "Maintain venues", source: "BRIEF §B.1" }
+  - { key: mastersDepartments, label: "Departments", route: "/masters/departments", type: master, module: masters, entity: department, purpose: "Maintain departments", source: "BRIEF §B.2" }
+  - { key: users, label: "Users", route: "/admin/users", type: users, module: admin, entity: app_user, purpose: "User accounts and roles", source: standard }
+  - { key: permissions, label: "Permission matrix", route: "/admin/permissions", type: permissions, module: admin, purpose: "Page-level permissions", source: standard }
+  - { key: audit, label: "Audit log", route: "/admin/audit", type: audit, module: admin, purpose: "Activity history", source: standard }
+  - { key: notifications, label: "Notifications", route: "/notifications", type: notifications, module: core, purpose: "In-app notifications", source: standard }
+  - { key: profile, label: "My profile", route: "/profile", type: profile, module: core, purpose: "Own details and password", source: standard }
+  - { key: notFound, label: "Not found", route: "/404", type: system, module: system, public: true, purpose: "System pages", source: standard }
+
+permissions:
+  institute_admin:
+    dashboard: [view]
+    trainingCalendar: [view]
+    programmes: [view, add, edit, delete]
+    batches: [view, add, edit, delete]
+    sessions: [view, add, edit, delete]
+    nominations: [view]
+    reportsIndex: [view]
+    reportHours: [view]
+    reportAttendance: [view]
+    reportFeedback: [view]
+    mastersVenues: [view, add, edit, delete]
+    mastersDepartments: [view, add, edit, delete]
+    users: [view, add, edit, delete]
+    permissions: [view, edit]
+    audit: [view]
+    notifications: [view]
+    profile: [view, edit]
+  department_nodal:
+    dashboard: [view]
+    trainingCalendar: [view]
+    batches: [view]
+    nominations: [view, add]
+    reportsIndex: [view]
+    reportHours: [view]
+    notifications: [view]
+    profile: [view, edit]
+  reporting_authority:
+    dashboard: [view]
+    nominations: [view, edit]
+    notifications: [view]
+    profile: [view, edit]
+  course_coordinator:
+    dashboard: [view]
+    trainingCalendar: [view]
+    batches: [view, edit]
+    sessions: [view, edit]
+    nominations: [view, edit]
+    attendance: [view, add, edit]
+    certificates: [view]
+    reportsIndex: [view]
+    reportAttendance: [view]
+    reportFeedback: [view]
+    notifications: [view]
+    profile: [view, edit]
+  faculty:
+    dashboard: [view]
+    trainingCalendar: [view]
+    sessions: [view]
+    reportsIndex: [view]
+    reportFeedback: [view]
+    notifications: [view]
+    profile: [view, edit]
+  officer:
+    dashboard: [view]
+    trainingCalendar: [view]
+    nominations: [view, edit]
+    feedbackForm: [view, add]
+    certificates: [view]
+    notifications: [view]
+    profile: [view, edit]
+
+reports:
+  - { id: hours, pageKey: reportHours, title: "Training hours by department", audience: [institute_admin, department_nodal], question: "Which departments are getting enough training?", dimensions: [department, programme category, month], measures: ["training hours", "officers trained"], filters: [dateRange, department, category], exports: [xlsx, pdf], source: "BRIEF §B.6" }
+  - { id: attendance_compliance, pageKey: reportAttendance, title: "Attendance compliance", audience: [institute_admin, course_coordinator], question: "How many participants meet the 80% attendance rule?", dimensions: [batch, programme], measures: ["participants", "≥ 80% attendance", "compliance %"], filters: [dateRange, programme], exports: [xlsx, pdf], source: "BRIEF §B.6" }
+  - { id: faculty_feedback, pageKey: reportFeedback, title: "Faculty feedback", audience: [institute_admin, course_coordinator, faculty], question: "How is each faculty member rated?", dimensions: [faculty, batch], measures: ["average faculty rating", "responses"], filters: [dateRange, programme], exports: [xlsx, pdf], source: "BRIEF §B.6" }
+
+notifications:
+  - { id: n_approved, event: "nomination_flow.approve", recipients: [course_coordinator, department_nodal], channels: [inApp, email], message: "Nomination of {officer} approved for {batch}", source: "BRIEF §B.2" }
+  - { id: n_confirmed, event: "nomination_flow.confirm_seat", recipients: [officer], channels: [inApp, email], message: "Your seat in {batch} is confirmed", source: "BRIEF §B.3" }
+  - { id: n_promoted, event: "nomination_flow.promote", recipients: [officer], channels: [inApp, email], message: "A seat in {batch} is now confirmed for you", source: "BRIEF §B.3" }
+  - { id: n_certified, event: "nomination_flow.certify", recipients: [officer], channels: [inApp, email], message: "Certificate issued for {programme}", source: "BRIEF §B.4" }
+
+integrations:
+  - { id: certificate_generator, system: "Certificate generator", purpose: "Produce certificate PDFs for eligible officers", simulation: "Client-side PDF from a template with a 'Demo' watermark", source: "BRIEF §B.4" }
+  - { id: email_service, system: "Email", purpose: "Nomination and seat notifications", simulation: "Messages listed in a demo outbox", source: "A-4" }
+
+story:
+  what: "One system for the institute's training calendar, from nomination to certificate."
+  why: "Nominations, seats, attendance and certificates are tracked on paper and email."
+  problems: ["Batches under- or over-filled", "No waitlist", "Attendance rule checked by hand", "Faculty feedback not consolidated"]
+  users: "Institute administrators, department nodal officers, reporting authorities, course coordinators, faculty and officers"
+  afterSubmit: "A department nomination goes to the officer's reporting authority."
+  receives: "The reporting authority of the nominated officer"
+  reviews: "The reporting authority approves or rejects; the course coordinator then decides the seat"
+  decides: "Seats are confirmed up to batch capacity; extra approved officers join the waitlist"
+  next: "Waitlisted officers move up automatically when a confirmed officer withdraws"
+  completion: "After the batch, officers with ≥ 80% attendance who submit feedback receive a certificate"
+  reports: "Training hours by department, attendance compliance and faculty feedback"
+
+demoProfiles:
+  - { id: p_admin, name: "Jignesh Bhatt", designation: "Deputy Director (Training)", orgUnit: "SATI Gandhinagar", role: institute_admin, story: "Two batches next month have no faculty yet" }
+  - { id: p_nodal, name: "Priyanka Chauhan", designation: "Under Secretary", orgUnit: "Revenue Department", role: department_nodal, story: "5 nominations awaiting approval" }
+  - { id: p_ra, name: "Vikram Rao", designation: "Joint Secretary", orgUnit: "Revenue Department", role: reporting_authority, story: "3 nominations of his officers to decide" }
+  - { id: p_coord, name: "Sneha Joshi", designation: "Course Coordinator", orgUnit: "SATI Gandhinagar", role: course_coordinator, story: "Leadership batch full with 4 waitlisted" }
+  - { id: p_faculty, name: "Dr. Arjun Nair", designation: "Senior Faculty", orgUnit: "SATI Gandhinagar", role: faculty, story: "3 sessions this week; rating 4.4" }
+  - { id: p_officer, name: "Farah Khan", designation: "Mamlatdar", orgUnit: "Revenue Department", role: officer, story: "Feedback pending for last batch" }
+
+questions:
+  - { id: Q1, question: "The brief gives no batch status list. Use Planned → Nominations open → In progress → Completed, with Cancel?", default: "Yes", blocks: [batch_lifecycle], status: open, answer: "" }
+  - { id: Q2, question: "Who can withdraw a confirmed nomination — the officer, the nodal officer, or both?", default: "The officer, with a reason", blocks: [nomination_flow], status: open, answer: "" }
+  - { id: Q3, question: "Is waitlist promotion automatic, or does the coordinator confirm it?", default: "Automatic, earliest waitlisted first", blocks: [nomination_flow], status: open, answer: "" }
+  - { id: Q4, question: "Who plans the calendar and maintains programmes, venues and users?", default: "An Institute Administrator role", blocks: [institute_admin], status: open, answer: "" }
+
+assumptions:
+  - { id: A-2, text: "An Institute Administrator plans the calendar and maintains masters and users", reason: "Brief says the institute plans but names no role", impact: "Extra role", status: open }
+  - { id: A-3, text: "Batch statuses are Planned, Nominations open, In progress, Completed, Cancelled", reason: "Brief describes the batch lifecycle without a status list", impact: "Batch workflow states", status: open }
+  - { id: A-4, text: "Notifications are sent by email in addition to in-app", reason: "Typical for officer communication; brief silent", impact: "Simulated email outbox", status: open }
+  - { id: A-5, text: "No brand guide; design derives from the institute context", reason: "No brand inputs supplied", impact: "Visual direction", status: open }
